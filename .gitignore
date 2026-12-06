@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+out/
+sniff*.log
+*.swp
+.DS_Store

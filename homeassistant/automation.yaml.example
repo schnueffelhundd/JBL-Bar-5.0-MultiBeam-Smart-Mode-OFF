@@ -1,0 +1,27 @@
+# --- Automation: switch the soundbar to Standard when your source turns on ---
+# Requires Home Assistant.
+# In Home Assistant: Settings -> Automations & scenes -> Create automation ->
+#   "Start with an empty automation" -> top-right "⋮" -> "Edit in YAML" ->
+#   paste this content and save.
+# Set entity_id to your trigger (here: an Apple TV as a media_player).
+
+alias: JBL Bar – turn Smart Mode off on startup
+mode: restart
+triggers:
+  - trigger: state
+    entity_id: media_player.wohnzimmer
+    from:
+      - "standby"
+      - "off"
+      - "unavailable"
+    to:
+      - "playing"
+      - "idle"
+      - "paused"
+actions:
+  # Short wait so the soundbar is awake before we send the command.
+  - delay: "00:00:10"
+  - action: shell_command.jbl_bar_standard
+  # Safety repeat (the script is idempotent -> it always ends on Standard).
+  - delay: "00:00:20"
+  - action: shell_command.jbl_bar_standard

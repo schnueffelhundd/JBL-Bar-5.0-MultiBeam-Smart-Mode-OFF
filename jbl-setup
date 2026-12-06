@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""
+jbl-setup — guided setup so the JBL Bar 5.0 MultiBeam starts in Standard instead
+of Smart Mode. It finds the soundbar, tests the connection, lets you try the
+switch command live, and generates ready-to-use Home Assistant files.
+
+Run:  python3 jbl-setup
+Only the standard library is required (it uses jbl_bar.py in the same folder).
+
+Note: the automatic switching needs Home Assistant. This assistant only prepares
+everything; the final steps happen in Home Assistant (see docs/).
+"""
+import os, sys
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import jbl_bar as J
+
+def ask(q, default=None):
+    a = input(f"{q}" + (f" [{default}]" if default else "") + ": ").strip()
+    return a or (default or "")
+
+def yesno(q, default=True):
+    d = "Y/n" if default else "y/N"
+    a = input(f"{q} ({d}): ").strip().lower()
+    return default if not a else a in ("y", "yes", "j", "ja")
+
+def hr(): print("-" * 64)
+
+def main():
+    print("\n=== JBL Bar 5.0 MultiBeam – Standard Mode setup ===\n")
+    print("Your soundbar always powers on in Smart Mode. This tool sets things up")
+    print("so it is automatically switched to Standard (Smart off).")
+    print("The automatic part needs Home Assistant (this tool prepares the files).\n")
+
+    # 1) find the soundbar
+    hr(); print("Step 1/5: find the soundbar on the network")
+    ip = os.environ.get("JBL_IP") or ""
+    found = J.discover()
+    if found:
+        print("Found:")
+        for i, (name, fip) in enumerate(found, 1):
+            print(f"  {i}) {fip}   {name}")
+        if not ip:
+            sel = ask("Pick a number or type an IP", "1")
+            ip = found[int(sel)-1][1] if sel.isdigit() and 1 <= int(sel) <= len(found) else sel
+    else:
+        print("No soundbar found via mDNS (avahi may be unavailable).")
+        ip = ip or ask("Enter the soundbar's IP address", J.FALLBACK_IP)
+
+    # 2) test the connection
+    hr(); print(f"Step 2/5: test the connection to {ip}:{J.PORT}")
+    try:
+        J.Bar(ip).close()
+        print("OK – control bus reachable, joined realm 'default'.")
+    except Exception as e:
+        print(f"ERROR: {e}")
+        print("Check: soundbar on? same network? IP correct?")
+        return 1
+
+    # 3) live test
+    hr(); print("Step 3/5: live test – switch to Standard")
+    if yesno("Switch to Standard now as a test?"):
+        J.set_standard(ip)
+        if yesno("Does it sound like Standard now (plainer, no Smart effect)?"):
+            print("Great – the switch command works.")
+        else:
+            print("Hm. Try 'python3 jbl_bar.py toggle' again, or check the source/volume.")
+
+    # 4) generate Home Assistant files
+    hr(); print("Step 4/5: generate Home Assistant files")
+    entity = ask("Trigger entity (e.g. your Apple TV)", "media_player.wohnzimmer")
+    delay = ask("Wait after power-on before switching (seconds)", "10")
+    outdir = os.path.join(HERE, "out")
+    os.makedirs(outdir, exist_ok=True)
+
+    with open(os.path.join(HERE, "homeassistant", "jbl_standard.py")) as f:
+        src = f.read()
+    with open(os.path.join(outdir, "jbl_standard.py"), "w") as f:
+        f.write(src)
+
+    with open(os.path.join(outdir, "configuration.yaml.snippet"), "w") as f:
+        f.write("shell_command:\n"
+                f'  jbl_bar_standard: "JBL_IP={ip} python3 /config/jbl_standard.py"\n')
+
+    with open(os.path.join(outdir, "automation.yaml"), "w") as f:
+        f.write(f"""alias: JBL Bar – turn Smart Mode off on startup
+mode: restart
+triggers:
+  - trigger: state
+    entity_id: {entity}
+    from:
+      - "standby"
+      - "off"
+      - "unavailable"
+    to:
+      - "playing"
+      - "idle"
+      - "paused"
+actions:
+  - delay: "00:00:{int(delay):02d}"
+  - action: shell_command.jbl_bar_standard
+  - delay: "00:00:20"
+  - action: shell_command.jbl_bar_standard
+""")
+    print(f"Files written to: {outdir}")
+    print("  - jbl_standard.py             -> copy into Home Assistant's /config/")
+    print("  - configuration.yaml.snippet  -> paste into configuration.yaml")
+    print("  - automation.yaml             -> add as an automation (YAML mode)")
+
+    # 5) instructions
+    hr(); print("Step 5/5: finish in Home Assistant")
+    print("""\
+1. Open the File editor add-on -> create /config/jbl_standard.py, paste the file from out/, save.
+2. configuration.yaml: add the shell_command block from out/ at the end, save.
+3. Developer Tools -> YAML -> 'Check configuration' -> then 'Restart'.
+4. Test: Developer Tools -> Actions -> shell_command.jbl_bar_standard -> perform.
+5. Settings -> Automations -> New -> 'Edit in YAML' -> paste out/automation.yaml.
+6. Give the soundbar a fixed IP in your router so it stays reachable.
+
+Full guide: docs/home-assistant-setup.md
+""")
+    print("Done! From now on the soundbar switches to Standard when it turns on.\n")
+    return 0
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (KeyboardInterrupt, EOFError):
+        print("\nCancelled."); sys.exit(130)

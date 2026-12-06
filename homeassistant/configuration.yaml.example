@@ -1,0 +1,6 @@
+# --- Add this to your existing /config/configuration.yaml (at the left margin, not indented) ---
+# Requires Home Assistant. Change the IP to match your soundbar
+# (a fixed DHCP reservation in your router is recommended).
+
+shell_command:
+  jbl_bar_standard: "JBL_IP=192.168.1.50 python3 /config/jbl_standard.py"
